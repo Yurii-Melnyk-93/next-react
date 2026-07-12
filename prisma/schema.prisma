@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  MEMBER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users    User[]
+  clients  Client[]
+  invoices Invoice[]
+}
+
+model User {
+  id             String       @id @default(cuid())
+  email          String       @unique
+  passwordHash   String
+  role           UserRole     @default(OWNER)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+}
+
+model Client {
+  id             String       @id @default(cuid())
+  name           String
+  email          String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  invoices       Invoice[]
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  number         String
+  status         InvoiceStatus @default(DRAFT)
+  currency       String        @default("USD")
+  dueDate        DateTime
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  clientId       String
+  client         Client        @relation(fields: [clientId], references: [id])
+  items          InvoiceItem[]
+  payments       Payment[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  description String
+  quantity    Int     @default(1)
+  unitPrice   Int // stored in minor units (cents) to avoid float rounding errors
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+// Emulates inbound events from a "payment provider"
+model Payment {
+  id            String   @id @default(cuid())
+  providerEventId String @unique // webhook idempotency key
+  amount        Int
+  invoiceId     String
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id])
+  receivedAt    DateTime @default(now())
+
+  @@index([invoiceId])
+}
